@@ -81,4 +81,102 @@ class TaskFlowIntegrationTest {
         mvc.perform(get("/api/tasks").header("Authorization", "Bearer " + a))
             .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
     }
+
+    @Test void teamRolesAndAssignment() throws Exception {
+        String adminEmail = UUID.randomUUID() + "@example.com";
+        String managerEmail = UUID.randomUUID() + "@example.com";
+        String employeeEmail = UUID.randomUUID() + "@example.com";
+        String outsiderEmail = UUID.randomUUID() + "@example.com";
+        String admin = register(adminEmail);
+        String manager = register(managerEmail);
+        String employee = register(employeeEmail);
+        String outsider = register(outsiderEmail);
+        // Test-only administrator setup; real installations use AdminBootstrap.
+        User adminUser = users.findByEmail(adminEmail).orElseThrow();
+        adminUser.role = User.Role.ADMIN;
+        users.save(adminUser);
+        long managerId = users.findByEmail(managerEmail).orElseThrow().id;
+        long employeeId = users.findByEmail(employeeEmail).orElseThrow().id;
+        long outsiderId = users.findByEmail(outsiderEmail).orElseThrow().id;
+
+        String projectJson = json.writeValueAsString(Map.of("name", "Release project", "description", "Team delivery"));
+        mvc.perform(post("/api/projects").header("Authorization", "Bearer " + employee)
+                .contentType(MediaType.APPLICATION_JSON).content(projectJson))
+            .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/users").header("Authorization", "Bearer " + employee))
+            .andExpect(status().isForbidden());
+        mvc.perform(put("/api/admin/users/" + employeeId + "/role").header("Authorization", "Bearer " + employee)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"MANAGER\"}"))
+            .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/users").header("Authorization", "Bearer " + admin))
+            .andExpect(status().isOk()).andExpect(jsonPath("$[0].passwordHash").doesNotExist());
+        mvc.perform(put("/api/admin/users/" + managerId + "/role").header("Authorization", "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"MANAGER\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("MANAGER"));
+        mvc.perform(put("/api/admin/users/" + employeeId + "/role").header("Authorization", "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"ADMIN\"}"))
+            .andExpect(status().isForbidden());
+
+        String created = mvc.perform(post("/api/projects").header("Authorization", "Bearer " + manager)
+                .contentType(MediaType.APPLICATION_JSON).content(projectJson))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.canManage").value(true))
+            .andReturn().getResponse().getContentAsString();
+        String project = "/api/projects/" + json.readTree(created).get("id").asLong();
+        mvc.perform(get(project).header("Authorization", "Bearer " + outsider))
+            .andExpect(status().isNotFound());
+        mvc.perform(post(project + "/members").header("Authorization", "Bearer " + manager)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("email", employeeEmail))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.passwordHash").doesNotExist());
+
+        String taskJson = json.writeValueAsString(Map.of("title", "Review API", "priority", "HIGH", "ownerId", employeeId));
+        String taskJsonOutsider = json.writeValueAsString(Map.of("title", "Invalid assignment", "ownerId", outsiderId));
+        mvc.perform(post(project + "/tasks").header("Authorization", "Bearer " + manager)
+                .contentType(MediaType.APPLICATION_JSON).content(taskJsonOutsider))
+            .andExpect(status().isBadRequest());
+        String assigned = mvc.perform(post(project + "/tasks").header("Authorization", "Bearer " + manager)
+                .contentType(MediaType.APPLICATION_JSON).content(taskJson))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.priority").value("HIGH"))
+            .andExpect(jsonPath("$.ownerId").value(employeeId)).andReturn().getResponse().getContentAsString();
+        long taskId = json.readTree(assigned).get("id").asLong();
+        String task = project + "/tasks/" + taskId;
+        mvc.perform(post(project + "/tasks").header("Authorization", "Bearer " + manager)
+                .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(Map.of("title", "Manager only", "ownerId", managerId))))
+            .andExpect(status().isCreated());
+
+        mvc.perform(get(project).header("Authorization", "Bearer " + manager))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.tasks.length()").value(2));
+        mvc.perform(get(project).header("Authorization", "Bearer " + employee))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.project.canManage").value(false))
+            .andExpect(jsonPath("$.tasks.length()").value(1)).andExpect(jsonPath("$.tasks[0].id").value(taskId));
+        mvc.perform(get("/api/tasks").header("Authorization", "Bearer " + employee))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(delete("/api/tasks/" + taskId).header("Authorization", "Bearer " + employee))
+            .andExpect(status().isNotFound());
+        mvc.perform(put(task).header("Authorization", "Bearer " + employee)
+                .contentType(MediaType.APPLICATION_JSON).content(taskJson))
+            .andExpect(status().isForbidden());
+        mvc.perform(delete(task).header("Authorization", "Bearer " + employee))
+            .andExpect(status().isForbidden());
+        mvc.perform(put(task + "/status").header("Authorization", "Bearer " + outsider)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"DONE\"}"))
+            .andExpect(status().isNotFound());
+        mvc.perform(put(task + "/status").header("Authorization", "Bearer " + employee)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"DONE\"}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("DONE"));
+        mvc.perform(delete(project + "/members/" + employeeId).header("Authorization", "Bearer " + manager))
+            .andExpect(status().isConflict());
+
+        // A JWT issued before a role change uses the account's current server-side role.
+        mvc.perform(put("/api/admin/users/" + managerId + "/role").header("Authorization", "Bearer " + admin)
+                .contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"EMPLOYEE\"}"))
+            .andExpect(status().isOk());
+        mvc.perform(delete(task).header("Authorization", "Bearer " + manager))
+            .andExpect(status().isForbidden());
+        mvc.perform(delete(task).header("Authorization", "Bearer " + admin))
+            .andExpect(status().isNoContent());
+        mvc.perform(delete(project + "/members/" + employeeId).header("Authorization", "Bearer " + admin))
+            .andExpect(status().isNoContent());
+        mvc.perform(get(project).header("Authorization", "Bearer " + employee))
+            .andExpect(status().isNotFound());
+    }
 }

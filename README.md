@@ -1,106 +1,165 @@
-# TaskFlow Pro — Full-Stack Fresher Project
+# TaskFlow Pro | Team task management
 
-A functioning **starter MVP** with React, Spring Boot, JWT access-token authentication, MySQL, and per-user task CRUD. The UI includes a dashboard, status changes, due dates, and login/signup.
+A full-stack portfolio project for software engineering freshers. TaskFlow Pro brings personal tasks and team projects into one workspace with role-based access, task assignments, dashboards, and reporting.
 
-## Requirements
-- JDK 17+
-- Maven 3.9+
-- Node.js 18+
-- MySQL 8+
+**Stack:** Java 17 · Spring Boot · Spring Security · Spring Data JPA · MySQL · React · Vite · JWT · BCrypt
 
-## 1. Database
-Create a local database and user (or adapt your own database settings):
+## Features
+
+- Personal workspace: create, edit, delete, and track private tasks.
+- Team projects: managers or admins create projects, add registered members by email, and assign tasks.
+- Employee workspace: view assigned tasks and update their status.
+- Administrator dashboard: browse registered users and change employee/manager roles.
+- Kanban and list views, task search, status/priority filters, deadlines, overdue indicators, and completion statistics.
+- Export the currently filtered, authorized tasks to CSV.
+- JWT authentication, password hashing, server-side permission checks, and integration tests.
+
+## Run locally
+
+Prerequisites: JDK 17+, Maven 3.9+, Node.js 20+, and MySQL 8 (or Docker Compose).
+
+### 1. Start the database
+
+Option A — Docker: from the repository root, set a database password in your shell and run:
+
+```bash
+export DB_PASSWORD='choose-a-strong-local-password'
+docker compose up -d db
+```
+
+Option B — use an existing local MySQL instance:
+
 ```sql
 CREATE DATABASE taskflow;
-CREATE USER 'taskflow'@'localhost' IDENTIFIED BY 'choose-a-strong-password';
+CREATE USER 'taskflow'@'localhost' IDENTIFIED BY 'choose-a-strong-local-password';
 GRANT ALL PRIVILEGES ON taskflow.* TO 'taskflow'@'localhost';
 ```
 
-## 2. Run backend
-The Spring Boot app reads DB_URL, DB_USER, DB_PASSWORD, JWT_SECRET, and FRONTEND_ORIGIN from your environment (see `.env.example`). **Java does not automatically read a `.env` file**.
+### 2. Start the API
 
-Example, macOS/Linux:
+The application reads configuration from environment variables, not the .env file itself. See .env.example.
+
 ```bash
 export DB_URL='jdbc:mysql://localhost:3306/taskflow'
-export DB_USER='taskflow'
-export DB_PASSWORD='choose-a-strong-password'
+export DB_USER=taskflow
+export DB_PASSWORD='choose-a-strong-local-password'
 export JWT_SECRET="$(openssl rand -base64 48)"
+# Optional: create an initial admin using a brand-new email.
+export ADMIN_EMAIL='admin@example.test'
+export ADMIN_PASSWORD='choose-a-unique-admin-password'
 cd backend
 mvn spring-boot:run
 ```
 
-For Windows PowerShell, set `$env:DB_USER='taskflow'`, `$env:DB_PASSWORD='...'`, and `$env:JWT_SECRET='...'` before running Maven.
+Windows PowerShell: use `$env:DB_USER='taskflow'` (and the same syntax for the other variables). Generate and set a private random JWT_SECRET of at least 32 UTF-8 bytes. The API listens on port 8080 by default.
 
-## 3. Run frontend
+### 3. Start the UI
+
+Open a separate terminal, from the repository root:
+
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-Open http://localhost:5173, register, and create your first task. Frontend uses `VITE_API_URL` (defaults to `http://localhost:8080`).
 
-## API
-| Method | Endpoint | Access | Purpose |
-|---|---|---|---|
-| POST | /api/auth/register | Public | Creates EMPLOYEE account with BCrypt-hashed password |
-| POST | /api/auth/login | Public | Returns 15-minute JWT access token |
-| GET | /api/tasks | JWT | Get own tasks only |
-| POST | /api/tasks | JWT | Create own task |
-| PUT | /api/tasks/{id} | JWT | Update own task |
-| DELETE | /api/tasks/{id} | JWT | Delete own task |
+Visit http://localhost:5173. VITE_API_URL defaults to http://localhost:8080. Keep FRONTEND_ORIGIN equal to the browser's exact origin if using a different port.
 
-Use `Authorization: Bearer <accessToken>` in protected requests. Example:
-```bash
-curl -X POST http://localhost:8080/api/auth/register -H 'Content-Type: application/json' -d '{"fullName":"Alex","email":"alex@example.com","password":"ExamplePassword123!"}'
-```
+## Demo workflow
 
-## Security choices and limitations
-- Passwords are hashed with BCrypt; only hashes are persisted.
-- JWTs are signed on the server with environment secret, expire in 15 minutes, and are verified for every protected request.
-- Browser holds access token **in React memory only** (never localStorage); **refresh tokens are not implemented**. Reloading requires signing in again; logout clears in-memory access token but does not revoke a previously issued JWT. Add server-side refresh-token rotation/revocation before production.
-- A user can access/change/delete only their own tasks. Registration always assigns EMPLOYEE, preventing privilege escalation via client-submitted roles.
-- Role data is included in Spring Security principal but MANAGER/ADMIN role workflows are **not** implemented yet.
-- The README and project structure are a learner-friendly starter, **not production hardened**. Before deployment: implement rate-limited login, email verification, audit logging, secure refresh cookie with CSRF defenses, production-grade schema migrations, tests, secret management, HTTPS, monitoring, and pagination. Do not keep real secrets in source control.
+1. Register a manager-to-be and an employee using two separate emails.
+2. Sign in with the optional administrator configured above. Open **User management**, and promote the first account to Manager.
+3. Sign out and sign in as the manager. Create a project, then add the employee by email under Members.
+4. Create a task with a priority and due date, and assign it to that employee.
+5. Sign in as the employee. Open the project to see only their assignments and move a task to In progress or Done.
+6. Sign in as the manager again to view team-wide progress and export a filtered CSV.
 
-## Resume talking points
-Designed a React + Spring Boot + MySQL task management MVP with JWT-based protected REST endpoints, BCrypt password hashing, per-user data isolation, and task lifecycle controls. Explain the 15-minute JWT and known production-hardening steps honestly.
+An administrator is created only if the configured email is unused. The startup process never elevates an existing employee or resets an existing administrator's password. Remove the bootstrap credentials from the environment after the initial admin is created. Do not commit real credentials.
 
-## Next phases
-1. Manager/Admin controls, task assignments, team permissions.
-2. Pagination, search/filtering, task history, file attachments.
-3. Refresh token rotation, revoke/logout, email verification, reset password.
-4. JUnit integration tests, Docker Compose, CI/CD and cloud deployment.
+## Architecture
 
-## Architecture and authentication
 ```mermaid
-flowchart TD
-    A[React login form] --> B[AuthController]
-    B --> C[UserRepo + BCrypt]
-    C --> D[(MySQL users)]
-    B --> E[JwtService signs a 15-minute JWT]
-    E --> A
-    F[React task request + Bearer token] --> G[JwtFilter]
-    G --> H[Spring Security context]
-    H --> I[TaskController]
-    I --> J[TaskRepo: owner-scoped query]
-    J --> K[(MySQL tasks)]
+flowchart LR
+    UI[React workspace] -->|REST + Bearer JWT| FILTER[Spring Security + JWT filter]
+    UI -->|Sign in / register| AUTH[Auth controller]
+    AUTH --> HASH[BCrypt + JWT service]
+    HASH --> USERS[(Users)]
+    FILTER --> AUTHZ[Current user + role and resource checks]
+    AUTHZ --> PERSONAL[Personal task API]
+    AUTHZ --> PROJECT[Project API]
+    AUTHZ --> ADMIN[Admin API]
+    PERSONAL --> JPA[Spring Data JPA]
+    PROJECT --> JPA
+    ADMIN --> JPA
+    JPA --> DB[(MySQL)]
 ```
 
-| File | Responsibility |
-|---|---|
-| `AuthController.java` | Validates signup/login, hashes passwords, and issues tokens |
-| `JwtService.java` | Signs and validates tokens with the server-side secret |
-| `JwtFilter.java` | Loads the current user's identity and role after signature validation |
-| `SecurityConfig.java` | Protects API routes and configures CORS for the React origin |
-| `TaskController.java` / `TaskRepo.java` | Reads and modifies tasks only for the authenticated owner |
-| `frontend/src/App.jsx` | Holds the access token in memory and sends the Authorization header |
+| Capability | Employee | Manager | Admin |
+|---|---|---|---|
+| Own private tasks | CRUD | CRUD | CRUD |
+| Join projects | Added by manager/admin | Added by manager/admin | All projects |
+| Create projects | No | Yes | Yes |
+| Manage members, assign/edit/delete tasks | No | Own projects only | All projects |
+| View team tasks | Own assignments | All in own projects; own assignments elsewhere | All project tasks |
+| Change assigned task status | Yes | Yes | Yes |
+| Change user roles | No | No | Employee/manager only |
 
-Invalid or missing access tokens return HTTP 401. Another user's task ID is deliberately treated as not found (404).
+Personal tasks remain inaccessible to other users, including administrators. Managers can manage only projects they own, not projects they merely join. A demoted manager loses management privileges on subsequent API requests.
 
-## Automated integration test
-Run `mvn test` in `backend`. The included integration test uses H2 rather than your local MySQL and covers signup, password hashing, login, malformed/missing tokens, task creation/update/deletion, and cross-account access prevention. H2 is a test dependency only.
+## API reference
 
-For the frontend, run `npm install` followed by `npm run build`. Local dependencies must be available. End-to-end verification against MySQL remains a required step before using the app with real data.
+Every endpoint except register and login requires `Authorization: Bearer <accessToken>`.
 
-### Optional Docker database
-Instead of installing MySQL directly, install Docker with Compose, set a strong local DB_PASSWORD, and run `docker compose up -d db` at the project root. The container stores data in a named volume and exposes port 3306 on localhost. Set DB_USER to taskflow in the backend shell and use the same DB_PASSWORD. Do not commit the local `.env` file.
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | /api/auth/register | Create employee account |
+| POST | /api/auth/login | Sign in, receive access token |
+| GET | /api/auth/me | Current account profile |
+| GET / POST | /api/tasks | List/create private tasks |
+| PUT / DELETE | /api/tasks/{id} | Update/delete own private task |
+| GET / POST | /api/projects | List accessible/create project |
+| GET | /api/projects/{id} | Authorized project details |
+| POST | /api/projects/{id}/members | Add account by email |
+| DELETE | /api/projects/{id}/members/{userId} | Remove member with no assigned tasks |
+| POST | /api/projects/{id}/tasks | Assign a new project task |
+| PUT / DELETE | /api/projects/{id}/tasks/{taskId} | Edit/delete project task |
+| PUT | /api/projects/{id}/tasks/{taskId}/status | Update assigned task status |
+| GET | /api/admin/users | Administrator user directory |
+| PUT | /api/admin/users/{id}/role | Promote/demote employee/manager |
+
+Example register request:
+
+```bash
+curl -X POST http://localhost:8080/api/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"fullName":"Alex","email":"alex@example.test","password":"ExamplePassword123!"}'
+```
+
+See [authentication and authorization guide](docs/AUTHENTICATION.md) for request flow, credentials, tokens, and permission checks.
+
+## Testing
+
+```bash
+cd backend
+mvn test
+```
+
+The H2-backed MockMvc integration tests cover registration, login, password hashes, invalid/missing JWTs, personal task isolation, admin-only roles, manager access, project membership, assignment, status changes, and role revocation.
+
+```bash
+cd frontend
+npm install
+npm run build
+```
+
+The MySQL-backed demo flow above is also recommended for end-to-end verification. H2 tests do not replace MySQL integration testing.
+
+## Security and scope
+
+This is a portfolio MVP, not a production-hardened service. Access tokens are signed and expire in 15 minutes. The React app holds them in memory, not localStorage; reloading requires a fresh login. There is no refresh-token or revocation service yet. Logout clears the browser's token, not a stolen copy of it. Configure a strong private JWT secret, HTTPS and managed secrets before exposing the API publicly. Additional production work includes login rate limiting, email verification, password recovery, audit logs, pagination, concurrency handling, database migrations, and deployment monitoring.
+
+For an existing local v1 database, back it up before starting v2. Hibernate's development schema update adds project and priority fields; pre-existing tasks remain personal and default to medium priority when priority is unset. This compatibility path is not a substitute for a tested migration.
+
+## Resume description
+
+**TaskFlow Pro — Full-Stack Team Management Application:** Implemented a React and Spring Boot task management application with MySQL persistence, JWT authentication, BCrypt hashing, role-based project access, task assignment, status tracking, filtering, and CSV reporting. Added integration test cases for cross-account isolation and role permissions.
