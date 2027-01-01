@@ -1,8 +1,22 @@
-# TaskFlow Pro | Team task management
+# TaskFlow Pro
 
-A full-stack portfolio project for software engineering freshers. TaskFlow Pro brings personal tasks and team projects into one workspace with role-based access, task assignments, dashboards, and reporting.
+Manage private tasks and team projects in one React workspace. Managers assign work, employees update their own assignments, and each user can export a CSV of the tasks currently visible on their board.
 
-**Stack:** Java 17 · Spring Boot · Spring Security · Spring Data JPA · MySQL · React · Vite · JWT · BCrypt
+**Java 17 · Spring Boot · Spring Security · Spring Data JPA · MySQL · React · Vite**
+
+[Run locally](#run-locally) · [Try the demo workflow](#demo-workflow) · [API reference](#api-reference) · [Tests](#testing) · [Build history](https://github.com/pranjal24072004/TaskFlow-Pro/actions)
+
+## How permissions work
+
+What happens when a manager changes roles while still signed in? The API reads the current role for each request. The integration test keeps the original token, changes the manager to an employee and checks that deleting a team task now returns HTTP 403. An administrator can still complete the operation.
+
+| Decision | Implementation | Evidence |
+| --- | --- | --- |
+| Use current account permissions | [JWT filter](backend/src/main/java/com/taskflow/JwtFilter.java) and [project checks](backend/src/main/java/com/taskflow/ProjectController.java) | [Role change with an existing token](backend/src/test/java/com/taskflow/TaskFlowIntegrationTest.java#L169-L178) |
+| Isolate personal tasks from team work | [Personal task queries](backend/src/main/java/com/taskflow/TaskController.java) | [Ownership checks](backend/src/test/java/com/taskflow/TaskFlowIntegrationTest.java#L44-L84) |
+| Keep the board, list and export consistent | [Shared filter and CSV formatter](frontend/src/taskReport.mjs) | [Report tests](frontend/test/taskReport.test.mjs) |
+
+The backend exposes 18 HTTP operations across four controllers. The API reference groups operations that share a path.
 
 ## Features
 
@@ -16,7 +30,7 @@ A full-stack portfolio project for software engineering freshers. TaskFlow Pro b
 
 ## Run locally
 
-Prerequisites: JDK 17+, Maven 3.9+, Node.js 20+, and MySQL 8 (or Docker Compose).
+Prerequisites: JDK 17+, Maven 3.9+, Node.js 20+, and MySQL 8 (or Docker Compose for the database).
 
 ### 1. Start the database
 
@@ -79,7 +93,7 @@ An administrator is created only if the configured email is unused. The startup 
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TD
     UI[React workspace] -->|REST + Bearer JWT| FILTER[Spring Security + JWT filter]
     UI -->|Sign in / register| AUTH[Auth controller]
     AUTH --> HASH[BCrypt + JWT service]
@@ -139,6 +153,14 @@ See [authentication and authorization guide](docs/AUTHENTICATION.md) for request
 
 ## Testing
 
+From the repository root, run the report tests with Node.js 20+ without installing packages.
+
+```bash
+node --test frontend/test/taskReport.test.mjs
+```
+
+The tests cover combined filters, export scope, quoting, missing priorities and spreadsheet input. Run the Spring Boot integration suite separately.
+
 ```bash
 cd backend
 mvn test
@@ -159,7 +181,3 @@ The MySQL-backed demo flow above is also recommended for end-to-end verification
 This is a portfolio MVP, not a production-hardened service. Access tokens are signed and expire in 15 minutes. The React app holds them in memory, not localStorage; reloading requires a fresh login. There is no refresh-token or revocation service yet. Logout clears the browser's token, not a stolen copy of it. Configure a strong private JWT secret, HTTPS and managed secrets before exposing the API publicly. Additional production work includes login rate limiting, email verification, password recovery, audit logs, pagination, concurrency handling, database migrations, and deployment monitoring.
 
 For an existing local v1 database, back it up before starting v2. Hibernate's development schema update adds project and priority fields; pre-existing tasks remain personal and default to medium priority when priority is unset. This compatibility path is not a substitute for a tested migration.
-
-## Resume description
-
-**TaskFlow Pro — Full-Stack Team Management Application:** Implemented a React and Spring Boot task management application with MySQL persistence, JWT authentication, BCrypt hashing, role-based project access, task assignment, status tracking, filtering, and CSV reporting. Added integration test cases for cross-account isolation and role permissions.

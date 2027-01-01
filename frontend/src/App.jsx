@@ -1,3 +1,4 @@
+import { STATUSES, PRIORITIES, filterTasks, taskCsv } from './taskReport.mjs';
 import { useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard, CheckCircle2, Clock3, Plus, LogOut, Trash2, LockKeyhole,
@@ -6,8 +7,6 @@ import {
 } from 'lucide-react';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:8080';
-const STATUSES = { TODO: 'To do', IN_PROGRESS: 'In progress', DONE: 'Done' };
-const PRIORITIES = { LOW: 'Low', MEDIUM: 'Medium', HIGH: 'High', URGENT: 'Urgent' };
 const ROLE = { EMPLOYEE: 'Employee', MANAGER: 'Manager', ADMIN: 'Admin' };
 const EMPTY_TASK = { title: '', description: '', dueDate: '', status: 'TODO', priority: 'MEDIUM', ownerId: '' };
 
@@ -143,14 +142,7 @@ function ProjectForm({ busy, error, onClose, onSave }) {
 }
 
 function csvExport(tasks) {
-  const safe = val => {
-    let s = String(val ?? '');
-    if (/^[\s]*[=+\-@\t\r]/.test(s)) s = "'" + s;
-    return '"' + s.replaceAll('"', '""') + '"';
-  };
-  const rows = [['Title','Description','Status','Priority','Due date','Assignee'],
-    ...tasks.map(t => [t.title,t.description,STATUSES[t.status],PRIORITIES[t.priority || 'MEDIUM'],t.dueDate,t.ownerName])];
-  const url = URL.createObjectURL(new Blob([rows.map(row => row.map(safe).join(',')).join('\r\n')], {type:'text/csv;charset=utf-8'}));
+  const url = URL.createObjectURL(new Blob([taskCsv(tasks)], {type:'text/csv;charset=utf-8'}));
   const a = document.createElement('a'); a.href = url; a.download = 'taskflow-report.csv'; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
@@ -221,11 +213,10 @@ function Workspace({ token, initialUser, onLogout }) {
   }
   const call = (path, method, body) => request(path, token, method, body);
   const base = team ? '/api/projects/' + projectId + '/tasks' : '/api/tasks';
-  const filtered = useMemo(() => tasks.filter(t =>
-    (statusFilter === 'ALL' || t.status === statusFilter) &&
-    (priorityFilter === 'ALL' || (t.priority || 'MEDIUM') === priorityFilter) &&
-    (t.title + ' ' + (t.description || '') + ' ' + (t.ownerName || '')).toLowerCase().includes(query.trim().toLowerCase())
-  ), [tasks, query, statusFilter, priorityFilter]);
+  const filtered = useMemo(
+    () => filterTasks(tasks, { query, status: statusFilter, priority: priorityFilter }),
+    [tasks, query, statusFilter, priorityFilter]
+  );
 
   function openTask(task) { setError(''); setTaskForm(task); }
   function openProject() { setError(''); setProjectForm(true); setMenu(false); }
